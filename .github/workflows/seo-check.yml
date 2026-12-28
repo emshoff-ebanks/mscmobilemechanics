@@ -1,0 +1,43 @@
+# Checks SEO on every change and once a week, and opens a GitHub issue when
+# something needs doing. Settings: .github/seo/seo.json
+name: SEO check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 11 * * 2" # Tuesdays, 11:23 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: seo-check-${{ github.ref }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check a proposed change
+        if: github.event_name == 'pull_request'
+        run: python3 .github/seo/seo_check.py
+      - name: Check a published change and send alerts
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
+            python3 .github/seo/seo_check.py --alert --before "$RUNNER_TEMP/before"
+          else
+            python3 .github/seo/seo_check.py --alert
+          fi
+      - name: Check the live site and send alerts
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python3 .github/seo/seo_check.py --live --alert

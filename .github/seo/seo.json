@@ -1,0 +1,15 @@
+{
+  "site": "https://mscmobilemechanics.com",
+  "root": ".",
+  "live": false,
+  "assign": "emshoff-ebanks",
+  "noindex": [],
+  "keywords": {
+    "index.html": { "main": "mobile mechanic tampa", "also": ["mobile auto repair", "mechanic that comes to you", "part replacement"] },
+    "mobile-diagnostics.html": { "main": "mobile car diagnostics tampa", "also": ["check engine light", "diagnostic scanner"] },
+    "mobile-oil-change.html": { "main": "mobile oil change tampa", "also": ["oil change at home", "oil change at work"] },
+    "mobile-brake-repair.html": { "main": "mobile brake repair tampa", "also": ["brake pad replacement", "rotor service", "brake inspection"] },
+    "about.html": { "main": "certified mobile mechanics tampa", "also": ["upfront pricing", "warranty"] },
+    "contact.html": { "main": "", "also": [], "why_none": "found by business name; people arrive from other pages" }
+  }
+}
