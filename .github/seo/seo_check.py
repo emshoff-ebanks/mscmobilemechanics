@@ -31,6 +31,7 @@ class Page(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.title, self.h1s, self.words = "", [], []
         self.meta, self.links, self.ids, self.imgs, self.ld = {}, [], set(), [], []
+        self.icons, self.touch_icons = [], []
         self.canonicals, self.lang, self.refresh = [], None, None
         self._in, self._buf = [], ""
         self.feed(html)
@@ -47,8 +48,14 @@ class Page(HTMLParser):
             self.links.append(a["href"])
         elif tag == "img":
             self.imgs.append(a)
-        elif tag == "link" and "canonical" in a.get("rel", "").lower().split():
-            self.canonicals.append(a.get("href", ""))
+        elif tag == "link":
+            rel, href = a.get("rel", "").lower().split(), a.get("href", "")
+            if "canonical" in rel:
+                self.canonicals.append(href)
+            if "icon" in rel and href:
+                self.icons.append(href)
+            if "apple-touch-icon" in rel and href:
+                self.touch_icons.append(href)
         elif tag == "meta":
             name = (a.get("name") or a.get("property") or "").lower()
             if name:
@@ -144,6 +151,76 @@ def stems(text):
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words}
 
 
+def image_size(data):
+    """(width, height) of a PNG or JPEG, or None for anything else."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    i = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while i + 9 <= len(data) and data[i] == 0xFF:
+        kind = data[i + 1]
+        if kind == 0xFF:
+            i += 1
+        elif 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        else:
+            i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return None
+
+
+def check_icons(site, name, p, home):
+    """The small picture in the browser tab and in Google's results."""
+    bad, note = [], []
+    if not p.icons:
+        bad.append(f"`{name}` has no favicon (link rel=\"icon\").")
+    if not p.touch_icons:
+        note.append(f"`{name}` has no phone home-screen icon (link rel=\"apple-touch-icon\").")
+    for href in p.icons + p.touch_icons:
+        full = urljoin(home, href)
+        if href.startswith("data:") or not site.ours(full):
+            continue
+        f = site.file_for(full)
+        if not f:
+            bad.append(f"`{name}`: icon `{href}` does not exist.")
+            continue
+        size = image_size((site.root / f).read_bytes())
+        if size and (size[0] != size[1] or size[0] < 48):
+            bad.append(f"Icon `{f}` is {size[0]} x {size[1]}. It must be square and at least 48 x 48.")
+    return bad, note
+
+
+def check_preview(site, name, p):
+    """What people see when someone sends them a link to the page."""
+    bad, note = [], []
+    for tag in ("og:title", "og:description", "og:image"):
+        if not p.meta.get(tag, "").strip():
+            bad.append(f"`{name}`: link preview has no {tag[3:]} ({tag}).")
+    if p.meta.get("og:url", "") != site.url(name):
+        note.append(f"`{name}`: og:url should be {site.url(name)}")
+    if p.meta.get("twitter:card") != "summary_large_image":
+        note.append(f"`{name}`: add twitter:card with summary_large_image, so X shows the large picture.")
+    img = p.meta.get("og:image", "").strip()
+    if not img:
+        return bad, note
+    if not img.startswith("https://"):
+        bad.append(f"`{name}`: link preview picture must be a full https address, not `{img}`.")
+    elif site.ours(img):
+        f = site.file_for(img)
+        if not f:
+            bad.append(f"`{name}`: link preview picture `{img}` does not exist.")
+            return bad, note
+        data = (site.root / f).read_bytes()
+        size = image_size(data)
+        if not size:
+            bad.append(f"Link preview picture `{f}` must be a JPG or PNG; some apps can't show other kinds.")
+        elif size[0] < 1200 or not 1.8 <= size[0] / size[1] <= 2:
+            bad.append(f"Link preview picture `{f}` is {size[0]} x {size[1]}. Make it 1200 x 630.")
+        if len(data) > 600_000:
+            bad.append(f"Link preview picture `{f}` is over 600 KB, so WhatsApp may not show it.")
+    if not p.meta.get("og:image:alt", "").strip():
+        note.append(f"`{name}`: link preview picture has no description (og:image:alt).")
+    return bad, note
+
+
 def check_files(site):
     bad, note = [], []
     titles, descs, mains, linked = {}, {}, {}, set()
@@ -158,6 +235,8 @@ def check_files(site):
             elif f and site.pages.get(f) and site.pages[f].refresh:
                 bad.append(f"`{name}` redirects to another redirect. Point it straight at the final page.")
             continue
+        for found, into in zip(check_icons(site, name, p, home), (bad, note)):
+            into += found
         for img in p.imgs:
             src = img.get("src", "(no src)")
             if "alt" not in img:
@@ -217,8 +296,8 @@ def check_files(site):
             bad.append(f"`{name}` does not say its language (html lang).")
         if "viewport" not in p.meta:
             bad.append(f"`{name}` has no mobile viewport tag.")
-        if not (p.meta.get("og:title") and p.meta.get("og:image")):
-            note.append(f"`{name}` has no sharing title or picture (og:title, og:image).")
+        for found, into in zip(check_preview(site, name, p), (bad, note)):
+            into += found
         if Path(name).as_posix() != "index.html" and name not in linked:
             bad.append(f"`{name}` is not linked from any other page.")
 
@@ -304,6 +383,7 @@ def check_live(site):
         bad.append("The live sitemap does not match the pages in the repository. The last change may not have been published.")
     if robots:
         bad += check_robots(robots.decode("utf-8", "replace"), base, sorted(urls))
+    pictures = {}
     for u in sorted(urls):
         if not site.ours(u):
             continue
@@ -316,6 +396,14 @@ def check_live(site):
             bad.append(f"{u} tells search engines not to list it.")
         if p.canonicals != [u]:
             bad.append(f"{u} has the wrong canonical address.")
+        for kind, hrefs in (("favicon", p.icons), ("link preview picture", [p.meta.get("og:image", "")])):
+            for full in (urljoin(u, h) for h in hrefs if h):
+                if full.startswith("http"):
+                    pictures[full] = kind
+    for full, kind in sorted(pictures.items()):
+        s = fetch(full)[0]
+        if s != 200:
+            bad.append(f"The {kind} does not open: {full} ({s or 'no answer'}).")
     if fetch(base + "seo-check-missing-page")[0] != 404:
         bad.append("A made-up address does not give a proper \"not found\" answer.")
     return bad
@@ -395,6 +483,7 @@ def launch_steps(site):
         "Paste the home page address in the search bar at the top, then press Request indexing once.",
         "Import the site into [Bing Webmaster Tools](https://www.bing.com/webmasters).",
         f"Set the website on the Google Business Profile to {site.base} with matching name and phone.",
+        "Send the link to yourself in a text message, and check that the picture and title appear and the browser tab shows the icon.",
         f"Test the home page in the [Rich Results Test](https://search.google.com/test/rich-results) and [PageSpeed Insights](https://pagespeed.web.dev/).",
     ], "[ ] ")
 
