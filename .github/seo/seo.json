@@ -1,7 +1,7 @@
 {
   "site": "https://mscmobilemechanics.com",
   "root": ".",
-  "live": false,
+  "live": true,
   "assign": "emshoff-ebanks",
   "noindex": [],
   "keywords": {
