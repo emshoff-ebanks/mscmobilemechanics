@@ -4,6 +4,7 @@
   "live": true,
   "assign": "emshoff-ebanks",
   "noindex": [],
+  "old_urls": ["/contact-us", "/about-us", "/our-services", "/blog", "/blog-posts/check-engine-light-false-alarms", "/blog-posts/how-to-carry-out-electrical-diagnostics-of-a-car"],
   "keywords": {
     "index.html": { "main": "mobile mechanic tampa", "also": ["mobile auto repair", "mechanic that comes to you", "part replacement"] },
     "mobile-diagnostics.html": { "main": "mobile car diagnostics tampa", "also": ["check engine light", "diagnostic scanner"] },

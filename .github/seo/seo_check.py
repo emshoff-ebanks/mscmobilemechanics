@@ -320,6 +320,10 @@ def check_files(site):
         if name not in site.listed:
             note.append(f"seo.json has keywords for `{name}`, which is not a listed page.")
 
+    for path in site.cfg.get("old_urls", []):
+        if not site.file_for(urljoin(site.base, path)):
+            bad.append(f"Old address `{path}` leads nowhere. Add a small page there that forwards to the closest page.")
+
     try:
         have, want = set(site.sitemap()), set(site.urls())
         bad += [f"Sitemap is missing {u}" for u in sorted(want - have)]
@@ -383,6 +387,10 @@ def check_live(site):
         bad.append("The live sitemap does not match the pages in the repository. The last change may not have been published.")
     if robots:
         bad += check_robots(robots.decode("utf-8", "replace"), base, sorted(urls))
+    for path in site.cfg.get("old_urls", []):
+        s = fetch(urljoin(base, path))[0]
+        if s != 200:
+            bad.append(f"Old address {urljoin(base, path)} does not open ({s or 'no answer'}).")
     pictures = {}
     for u in sorted(urls):
         if not site.ours(u):
